@@ -5,6 +5,7 @@
  */
 
 #include "tweaker/QueryTweaks.h"
+#include "tweaker/AiTranslation.h"
 
 #include "common/Event.h"
 
@@ -23,6 +24,7 @@ QueryTweaks::QueryTweaks() {
 
     connect(&Event::getInstance(), &Event::beforeUiInitialization, [this](QQuickView& view, QQmlContext* context) {
         context->setContextProperty("queryTweaks", this);
+        context->setContextProperty("aiTranslation", &AiTranslation::getInstance());
     });
 }
 
@@ -51,21 +53,27 @@ void QueryTweaks::setTypeByHand(bool val) {
 } // namespace mod
 
 // 查词增强：YDP03X 主程序同样导出该符号，故不按平台屏蔽（PenMods3 一样保留）。
+// 三代把查询文本参数改成了 const 引用：main 侧的低小写/多空格归一必须在本地副本上做，
+// 再原样转发给原函数；main 新增的 queryStarting()/queryReturned() 计时探针保留。
 PEN_HOOK(
     uint64,
     _ZN14YResultManager11entryResultERK7QStringS2_S2_N12YEnumWrapper9PageIndexEib,
-    uint64  self,
-    QString what,
-    uint64  a3,
-    uint64  a4,
-    uint64  a5,
-    int     a6,
-    bool    a7
+    uint64       self,
+    QString const& what,
+    uint64       a3,
+    uint64       a4,
+    uint64       a5,
+    int          a6,
+    bool         a7
 ) {
-    auto &qt = mod::QueryTweaks::getInstance();
+    auto& qt = mod::QueryTweaks::getInstance();
+    qt.queryStarting();
+    QString normalized = what;
     if (qt.getLowerScan()) {
-        what = what.toLower();
+        normalized = normalized.toLower();
     }
-    what.replace(QRegularExpression(QStringLiteral(" {2,}")), QStringLiteral(" "));
-    return origin(self, what, a3, a4, a5, a6, a7);
+    normalized.replace(QRegularExpression(QStringLiteral(" {2,}")), QStringLiteral(" "));
+    const auto result = origin(self, normalized, a3, a4, a5, a6, a7);
+    qt.queryReturned();
+    return result;
 }

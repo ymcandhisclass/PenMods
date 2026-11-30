@@ -41,6 +41,10 @@ T* YPointer<T>::ptr_ = nullptr;
 
 // ----------- Youdao Classes -----------
 
+// 只作为不透明指针使用（hook 的 self / setSystemBase），不读字段、不取 sizeof：
+// 三代 YSystemBase 的布局与二代不同，这里只用前置声明避免按二代布局误读。
+class YSystemBase;
+
 class YGlobal {
     char filler[0x20];
 };

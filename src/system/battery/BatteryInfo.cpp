@@ -128,6 +128,19 @@ void BatteryInfo::update() {
 
 uint32 BatteryInfo::getAutoSuspendDuration() const { return mAutoSuspendDuration; }
 
+bool BatteryInfo::isOnExternalPower() const {
+    return readFileNoLast("/sys/class/power_supply/usb/online") == "1"
+        || readFileNoLast("/sys/class/power_supply/ac/online") == "1";
+}
+
+bool BatteryInfo::isCharging() const {
+    const auto status = readFileNoLast("/sys/class/power_supply/battery/status");
+    if (status == "Charging") {
+        return true;
+    }
+    return isOnExternalPower() && status != "Discharging";
+}
+
 QString BatteryInfo::getAutoSuspendDurationStr() const {
     if (mAutoSuspendDuration == 0) {
         return "永不";
@@ -143,9 +156,12 @@ void BatteryInfo::setAutoSuspendDurationStr(const QString& str) {
         val = strtol(str.mid(0, str.indexOf("分")).toStdString().c_str(), nullptr, 10) * 60;
     }
     if (mAutoSuspendDuration != val) {
+        if (!InputDaemon::getInstance().setSystemSuspend(val)) {
+            showToast("无法保存休眠设置，请检查休眠时长是否晚于息屏时长", "#E9900C");
+            return;
+        }
         mCfg["suspend_duration"] = val;
         mAutoSuspendDuration     = val;
-        InputDaemon::getInstance().setSystemSuspend(val);
         WRITE_CFG;
         emit autoSuspendDurationChanged();
     }
