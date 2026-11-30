@@ -769,7 +769,7 @@ void MusicPlayer::stop() {
     stopHostPlayer(manager);
     // 清除状态/曲目并不会停止解码器，必须先通知 YSoundCenter 停掉实际音频。
     PEN_CALL(void, "_ZN12YSoundCenter9forceStopEv", void*)(YPointer<YSoundCenter>::getInstance());
-    PEN_CALL(void*, "_ZN19YMediaPlayerManager8wipeDataEv", void*, void*)(manager);
+    PEN_CALL(void*, "_ZN19YMediaPlayerManager8wipeDataEv", void*)(manager);
     // wipeData 在 seek/重同步时也会被调用，不再自动清时间轴；用户停止时在这里明确清。
     clearLyrics();
     mIsTakeOver = false;
