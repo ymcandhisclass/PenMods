@@ -720,7 +720,12 @@ bool FileManager::playFromView(const QString& fileName) {
     for (int attempt = 0; attempt < 2; ++attempt) {
         const auto& list = player.getPlayListRef();
         for (size_t idx = 0; idx < list.size(); ++idx) {
-            if (list[idx]->fileName() == fileName) return player.play(idx);
+            if (list[idx]->fileName() == fileName) {
+                // 三代的 playFromView 沿用 gen3 的 bool 语义，但 main 的 MusicPlayer::play 已改为 void
+                // （内部自行处理失败），这里按 main 的约定起播后直接返回 true。
+                player.play(idx);
+                return true;
+            }
         }
         // A directory update may have invalidated the cached playlist.
         if (attempt == 0) refreshPlayList();
