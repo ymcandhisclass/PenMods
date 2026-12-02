@@ -383,9 +383,20 @@ static bool penmodsIsHostProcess() {
     return strstr(base, "YoudaoDictPen") != nullptr;
 }
 
-__attribute__((constructor)) static void BeforeMain() {
+// g_modEnabled 定义：常量初始化，static 初始化阶段就已可读。
+bool mod::g_modEnabled = true;
+
+// 优先级 101 的构造函数先于所有默认优先级（65535）的 HookRegistrar 运行，
+// 保证非宿主进程里 PEN_HOOK 的静态注册被短路掉（否则 sh/grep/awk 会自旋卡死宿主）。
+__attribute__((constructor(101))) static void PenModsEarlyInit() {
     if (!penmodsIsHostProcess()) {
+        mod::g_modEnabled = false;
         unsetenv("LD_PRELOAD");
+    }
+}
+
+__attribute__((constructor)) static void BeforeMain() {
+    if (!mod::g_modEnabled) {
         return;
     }
 
