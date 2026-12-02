@@ -386,13 +386,19 @@ static bool penmodsIsHostProcess() {
 // g_modEnabled 定义：常量初始化，static 初始化阶段就已可读。
 bool mod::g_modEnabled = true;
 
-// 优先级 101 的构造函数先于所有默认优先级（65535）的 HookRegistrar 运行，
-// 保证非宿主进程里 PEN_HOOK 的静态注册被短路掉（否则 sh/grep/awk 会自旋卡死宿主）。
+// 优先级 101 的构造函数先于所有默认优先级（65535）的 HookRegistrar 运行。
+//
+// 两件事必须在这里做掉：
+// 1) 非宿主进程（sh/grep/awk/update_engine 等）把 g_modEnabled 置 false，
+//    让 PEN_HOOK 的静态注册直接短路（否则会自旋卡死父进程的 waitpid）。
+// 2) **无论宿主还是子进程都要 unsetenv(LD_PRELOAD)**。宿主不摘的话，它 popen 出来的
+//    shell、以及 SoundRecord/CaptureFrame 等厂商子进程都会继承这 10MB 的 Qt 库，
+//    造成符号互串与静态初始化，子进程会崩（实机 core 里就是 SoundRecord 反复 segfault）。
 __attribute__((constructor(101))) static void PenModsEarlyInit() {
     if (!penmodsIsHostProcess()) {
         mod::g_modEnabled = false;
-        unsetenv("LD_PRELOAD");
     }
+    unsetenv("LD_PRELOAD");
 }
 
 __attribute__((constructor)) static void BeforeMain() {
