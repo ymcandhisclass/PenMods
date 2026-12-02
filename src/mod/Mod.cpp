@@ -35,6 +35,7 @@
 #include <QTimer>
 
 #include <cstdlib>
+#include <cstring>
 #include <unistd.h>
 
 extern "C" const char* get_penmods_build_platform() {
@@ -363,7 +364,30 @@ PEN_HOOK(bool, license_verify) { return true; }
 
 using namespace mod;
 
+// LD_PRELOAD 会被宿主派生的子进程继承：宿主自己会用 popen 跑
+// `update_engine --misc=display | grep ...` 这类命令，那些 sh/grep/awk 进程里本库同样
+// 会被加载。若在子进程里继续跑完整初始化（装 hook、开线程、扫符号），父进程会卡在
+// waitpid 上等不到管道结束 —— 实机表现就是启动黑屏卡死。
+// 因此非宿主进程必须立刻装哑，并把 LD_PRELOAD 从环境里摘掉，避免继续传给孙进程。
+static bool penmodsIsHostProcess() {
+    char          buf[4096];
+    const ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    if (n <= 0) {
+        return false;
+    }
+    buf[n]           = '\0';
+    const char* slash = strrchr(buf, '/');
+    const char* base  = slash ? slash + 1 : buf;
+    // 宿主在不同阶段可能叫 YoudaoDictPen / YoudaoDictPen.original_bak 等，
+    // 统一用子串匹配；派生的 sh/grep/awk/update_engine 都不会命中。
+    return strstr(base, "YoudaoDictPen") != nullptr;
+}
+
 __attribute__((constructor)) static void BeforeMain() {
+    if (!penmodsIsHostProcess()) {
+        unsetenv("LD_PRELOAD");
+        return;
+    }
 
     // Setup global logger.
 

@@ -462,7 +462,12 @@ void HeadsetControls::_onVolumeKey(bool up) {
         current,
         next
     );
+#if PL_BUILD_YDP03X
+    // 三代 setSpkVolume 为 (int, int) 双参签名（第二参传 0，与 AntiEmbs 保持一致）。
+    PEN_CALL(void, "_ZN15YSettingManager12setSpkVolumeEii", void*, int, int)(settingManager, next, 0);
+#else
     PEN_CALL(void, "_ZN15YSettingManager12setSpkVolumeEi", void*, int)(settingManager, next);
+#endif
 }
 
 void HeadsetControls::_flushClickWindow() {

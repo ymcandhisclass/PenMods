@@ -223,7 +223,12 @@ void VolumeGuard::enforce() {
     if (volume <= cap) return;
     auto* setting = YPointer<YSettingManager>::getInstance();
     if (!setting) return;
+#if PL_BUILD_YDP03X
+    // 三代 setSpkVolume 为 (int, int) 双参签名（第二参为本分支既有约定，传 0）。
+    PEN_CALL(void, "_ZN15YSettingManager12setSpkVolumeEii", void*, int, int)(setting, cap, 0);
+#else
     PEN_CALL(void, "_ZN15YSettingManager12setSpkVolumeEi", void*, int)(setting, cap);
+#endif
     // The setting setter returns early if its cached value already equals cap.
     PEN_CALL(void, "_ZN14YDeviceManager12setSpkVolumeEi", void*, int)
     (PEN_CALL(void*, "_ZN10YSingletonI14YDeviceManagerE8instanceEv")(), cap);
@@ -231,11 +236,21 @@ void VolumeGuard::enforce() {
 }
 } // namespace mod
 
+#if PL_BUILD_YDP03X
+// 三代：宿主里被定义的是双参重载（单参那份只有引用、没有定义，符号值为 0，
+// SymDB 会跳过，挂上去只会 Fail to hook）。
+PEN_HOOK(void, _ZN15YSettingManager12setSpkVolumeEii, void* self, int value, int extra) {
+    auto& guard = mod::VolumeGuard::getInstance();
+    guard.noteVolumeWrite();
+    origin(self, guard.clamp(value, guard.currentOutput()), extra);
+}
+#else
 PEN_HOOK(void, _ZN15YSettingManager12setSpkVolumeEi, void* self, int value) {
     auto& guard = mod::VolumeGuard::getInstance();
     guard.noteVolumeWrite();
     origin(self, guard.clamp(value, guard.currentOutput()));
 }
+#endif
 
 // YDeviceManager applies volume on a worker. Detect again at the final write so a
 // queued request cannot carry a speaker limit into headphones after a hotplug.

@@ -440,11 +440,15 @@ PEN_HOOK(uint64, _ZN11YSystemBase18onStopContinueScanEv, uint64 self) {
 }
 
 // ── 原厂显示结果被显式赋值（QML/Qt 属性路径） ──────────────────────────────
+// 三代宿主没有这个单参符号（setOcrCompletedResult(QString) 已不存在），
+// 保留它只会产生一条 Fail to hook，故仅在二代注册。
+#if PL_BUILD_YDP02X
 PEN_HOOK(uint64, _ZN11YSystemBase21setOcrCompletedResultE7QString, uint64 self, QString value) {
     if (!scanDiagActive()) return origin(self, value);
     logScanEvent("setOcrCompletedResult", describeText(value));
     return origin(self, value);
 }
+#endif
 
 // ── 显示文本变更（QML 的 systemBase.ocrCompletedResult 就是它） ─────────────
 #if PL_BUILD_YDP02X
