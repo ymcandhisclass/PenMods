@@ -468,7 +468,7 @@ QVariantList PinyinDict::candidates(const QString& rawKey, int max) const {
     const int prefixQuota = std::max(1, limit * 3 / 4);
 
     QSet<QString> seen;
-    auto          take = [&out, &seen, limit](const QVariantList& src, int quota) {
+    auto          take = [&out, &seen](const QVariantList& src, int quota) {
         int added = 0;
         for (const QVariant& item : src) {
             if (added >= quota) break;

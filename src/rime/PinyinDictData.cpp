@@ -34,7 +34,9 @@ __asm__(".section .rodata.pinyin_dict,\"a\",%progbits\n"
         ".balign 16\n"
         ".globl kPinyinDictBegin\n"
         "kPinyinDictBegin:\n"
-        ".incbin " PL_PINYIN_DICT_PATH "\n"
+        // The macro expands to a string literal whose *content* is the path, so
+        // the quotes .incbin needs must be written as escapes here.
+        ".incbin \"" PL_PINYIN_DICT_PATH "\"\n"
         ".globl kPinyinDictEnd\n"
         "kPinyinDictEnd:\n"
         ".previous\n");
