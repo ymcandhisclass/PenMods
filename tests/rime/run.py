@@ -30,7 +30,8 @@ with tempfile.TemporaryDirectory(prefix='penmods-rime-test-') as directory:
     subprocess.run([moc, '-I' + include, str(root / 'src/rime/RimeWrapper.h'), '-o', str(generated)], check=True)
     command = [os.environ.get('CXX', 'c++'), '-std=c++17', '-fPIC', '-pthread',
                '-include', str(root / 'tests/rime/prelude.h'), '-I' + str(root / 'src'), '-I' + include,
-               str(root / 'src/rime/RimeWrapper.cpp'), str(root / 'src/rime/RimeRuntime.cpp'), str(generated), str(root / 'tests/rime/wrapper_test.cpp'),
+               str(root / 'src/rime/RimeWrapper.cpp'), str(root / 'src/rime/RimeRuntime.cpp'),
+               str(root / 'src/rime/PinyinDict.cpp'), str(generated), str(root / 'tests/rime/wrapper_test.cpp'),
                '-o', str(build / 'wrapper_test'), *flags]
     subprocess.run(command, check=True)
     subprocess.run([str(build / 'wrapper_test')], check=True)
@@ -57,7 +58,7 @@ with tempfile.TemporaryDirectory(prefix='penmods-rime-test-') as directory:
                     '-include', str(root / 'tests/rime/backend_prelude.h'),
                     '-I' + str(root / 'src'), '-I' + include, *json_flags,
                     str(root / 'src/rime/RimeWrapper.cpp'), str(root / 'src/rime/RimeRuntime.cpp'),
-                    str(root / 'src/rime/Backend.cpp'), *generated_backend,
+                    str(root / 'src/rime/PinyinDict.cpp'), str(root / 'src/rime/Backend.cpp'), *generated_backend,
                     str(root / 'tests/rime/backend_test.cpp'),
                     '-o', str(build / 'backend_test'), *backend_flags], check=True)
     subprocess.run([str(build / 'backend_test')], check=True)

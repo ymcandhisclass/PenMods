@@ -1,8 +1,10 @@
 #include "RimeWrapper.h"
+#include "PinyinDict.h"
 #include "RimeRuntime.h"
 
 #include <QDir>
 #include <QPointer>
+#include <QVariantMap>
 
 namespace mod::rime {
 namespace {
@@ -116,15 +118,102 @@ bool RimeWrapper::processKey(const QString& key) {
     else if (key.size() == 1 && key[0].unicode() >= 0x21 && key[0].unicode() <= 0x7e) keycode = key[0].unicode();
     else return false;
 
-    if (!ensureSession()) return false;
+    // Maintenance rejects input outright: no session may be created, and the
+    // built-in engine must not silently take over while librime is rebuilding.
+    if (!RimeRuntime::available()) return false;
+
+    // A generation bump means the native side was torn down, so a latched
+    // decision to use the dictionary has to be re-made.
+    if (m_builtinMode && m_builtinGeneration != RimeRuntime::generation()) {
+        m_builtinMode = false;
+        m_builtinKey.clear();
+    }
+    if (m_builtinMode) return processKeyBuiltin(keycode);
+
+    if (!ensureSession()) {
+        // No native session at all: the dictionary is the only engine left.
+        if (!sharedPinyinDict().isLoaded()) return false;
+        m_builtinMode       = true;
+        m_builtinGeneration = RimeRuntime::generation();
+        return processKeyBuiltin(keycode);
+    }
     auto* api = RimeRuntime::api();
     if (!api->process_key) return false;
     const bool handled = api->process_key(m_sessionId, keycode, 0) != 0;
     updateContext();
+    // A stock installation ships no rime schema, so librime accepts the keys and
+    // returns no candidates at all. Latch onto the built-in engine instead of
+    // leaving the user with a keyboard that swallows every letter. A real schema
+    // produces candidates, so it keeps control. Deliberately not gated on
+    // `handled`: with no schema process_key can also report "not handled".
+    if (isPinyinKey(keycode) && m_candidates.isEmpty() && sharedPinyinDict().isLoaded()) {
+        m_builtinMode       = true;
+        m_builtinGeneration = RimeRuntime::generation();
+        if (m_preeditText.isEmpty()) {
+            return processKeyBuiltin(keycode);
+        }
+        // librime echoed the composition without candidates: adopt what the user
+        // already typed instead of dropping it, and do not append this key twice.
+        m_builtinKey = PinyinDict::normalizeKey(m_preeditText);
+        refreshBuiltin();
+        return true;
+    }
     return handled;
 }
 
+bool RimeWrapper::isPinyinKey(int keycode) {
+    return (keycode >= 'a' && keycode <= 'z') || (keycode >= 'A' && keycode <= 'Z') || keycode == 0xff08;
+}
+
+bool RimeWrapper::processKeyBuiltin(int keycode) {
+    if (keycode == 0xff08) {
+        if (m_builtinKey.isEmpty()) return false; // nothing composed: delete text instead
+        m_builtinKey.chop(1);
+        refreshBuiltin();
+        return true;
+    }
+    // The keyboard inserts the character into the text area and bumps
+    // currentPinyinLen before calling us, so every accepted key must land in the
+    // buffer; otherwise commit would delete the wrong number of characters.
+    // Anything printable is kept for the preedit and stripped again by
+    // PinyinDict::normalizeKey before the lookup.
+    if (keycode >= 0x21 && keycode <= 0x7e) {
+        m_builtinKey.append(QChar(keycode).toLower());
+        refreshBuiltin();
+        return true;
+    }
+    return false;
+}
+
+void RimeWrapper::refreshBuiltin() {
+    QStringList words;
+    if (!m_builtinKey.isEmpty()) {
+        for (const QVariant& item : sharedPinyinDict().candidates(m_builtinKey, 0)) {
+            const QString word = item.toMap().value(QStringLiteral("word")).toString();
+            if (!word.isEmpty()) words.append(word);
+        }
+    }
+    // The preedit is the raw key, exactly what librime reports, so the keyboard
+    // deletes the right number of characters when a candidate is committed.
+    publishState(m_builtinKey, words);
+}
+
+bool RimeWrapper::selectBuiltin(int index) {
+    if (index < 0 || index >= m_candidates.size()) return false;
+    const QString word = m_candidates.at(index);
+    m_builtinKey.clear();
+    // Do not pre-clear m_candidates: publishState compares it against the new
+    // list to decide whether candidatesChanged fires, and clearing it here would
+    // leave the candidate strip showing the committed word.
+    publishState({}, {}, word);
+    return true;
+}
+
 void RimeWrapper::selectCandidate(int index) {
+    if (m_builtinMode) {
+        selectBuiltin(index);
+        return;
+    }
     if (index < 0 || index >= m_candidates.size() || !validSession()) return;
     auto* api      = RimeRuntime::api();
     bool  selected = false;
@@ -136,6 +225,11 @@ void RimeWrapper::selectCandidate(int index) {
 }
 
 void RimeWrapper::clear() {
+    if (m_builtinMode) {
+        m_builtinKey.clear();
+        publishState({}, {});
+        return;
+    }
     if (validSession()) {
         auto* api = RimeRuntime::api();
         if (api->clear_composition) api->clear_composition(m_sessionId);
