@@ -212,10 +212,40 @@ target('PenMods')
                 os.isfile(dictfile),
                 'missing resource/share/pinyin.dict (built-in pinyin dictionary); it is tracked in git, restore it from the repository'
             )
-            -- One read serves both checks; 19 MB at configure time is fine.
-            local payload = io.readfile(dictfile)
-            assert(payload and #payload > 1024 * 1024, 'resource/share/pinyin.dict looks truncated')
-            assert(payload:sub(1, 8) == 'PNPYDICT', 'resource/share/pinyin.dict is not a PNPYDICT payload')
+            -- io.readfile() in xmake's sandbox opens the file in text mode and
+            -- re-encodes it, which mangles binary payloads, so read it as "rb".
+            -- Validate the whole header here: the dictionary is a committed
+            -- binary and a truncated one would only fail at runtime otherwise.
+            local f = assert(io.open(dictfile, 'rb'), 'cannot open resource/share/pinyin.dict')
+            local function u32(bytes)
+                local a, b, c, d = string.byte(bytes, 1, 4)
+                return a + b * 256 + c * 65536 + d * 16777216
+            end
+            local header = f:read(28)
+            assert(header and #header == 28 and header:sub(1, 8) == 'PNPYDICT',
+                   'resource/share/pinyin.dict is not a PNPYDICT payload')
+            assert(u32(header:sub(9, 12)) == 2, 'resource/share/pinyin.dict: unsupported version')
+            local nwords = u32(header:sub(13, 16))
+            local nsyl = u32(header:sub(17, 20))
+            local function at(offset)
+                f:seek('set', offset)
+                return u32(assert(f:read(4), 'resource/share/pinyin.dict is truncated'))
+            end
+            local sylOff = 28
+            local keyOff = 28 + (nsyl + 1) * 4
+            local wordOff = keyOff + (nwords + 1) * 4
+            local cursor = wordOff + (nwords + 1) * 4
+            local expected = cursor
+                + at(sylOff + nsyl * 4)
+                + at(keyOff + nwords * 4)
+                + at(wordOff + nwords * 4)
+                + nwords * 2
+            local actual = f:seek('end')
+            f:close()
+            assert(
+                expected == actual,
+                ('resource/share/pinyin.dict is corrupt: header describes %d bytes, file has %d'):format(expected, actual)
+            )
             -- 路径要进汇编字符串：统一正斜杠，反斜杠会被汇编器当成转义。
             dictdef = path.absolute(dictfile):gsub('\\', '/')
         end
